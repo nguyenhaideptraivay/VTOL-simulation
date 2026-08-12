@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# SDD scratch workspace (ledger, briefs, review packages)
+.superpowers/
+
+# Run logs are regenerated on every run; the artifacts they describe
+# (video, metrics, trajectories) are committed instead.
+results/ros/*.log
