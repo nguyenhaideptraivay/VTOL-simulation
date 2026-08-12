@@ -34,7 +34,12 @@
     <!-- Static chase camera framing the hover volume -->
     <model name="chase_cam">
       <static>true</static>
-      <pose>-9 -6 6.0 0 0.32 0.6</pose>
+      <!-- Framed to cover both the start pose (ENU -2, 3, 2) and the hover
+           setpoint (0, 0, 5): both bearings fall within +-15 deg of the
+           camera yaw and both elevations within +-13 deg of the view axis,
+           against a 33 deg horizontal / 20 deg vertical half-FOV. Closer
+           than a wide establishing shot so the 1.2 m vehicle reads clearly. -->
+      <pose>-6 -3.5 4.8 0 0.182 0.785</pose>
       <link name="cam_link">
         <sensor name="chase_sensor" type="camera">
           <always_on>1</always_on>

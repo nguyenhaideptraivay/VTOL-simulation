@@ -11,6 +11,13 @@
   <arg name="dt"        default="0.02"/>
   <arg name="altitude"  default="5.0"/>
   <arg name="duration"  default="30.0"/>
+  <!-- Where the vehicle STARTS, relative to the hover setpoint at
+       (0, 0, altitude). Defaults are offset so the recorded video shows the
+       controller actually flying the vehicle to the setpoint rather than
+       sitting on it already. -->
+  <arg name="start_altitude" default="2.0"/>
+  <arg name="start_north"    default="3.0"/>
+  <arg name="start_east"     default="-2.0"/>
   <arg name="gui"       default="true"/>
   <arg name="rviz"      default="true"/>
   <arg name="record"    default="false"/>
@@ -27,9 +34,12 @@
     <arg name="verbose" value="true"/>
   </include>
 
+  <!-- Spawn at the START pose (ENU: x=east, y=north) so the first frame
+       matches where the physics node begins. gazebo_vtol_updater takes over
+       immediately after. -->
   <node name="spawn_vtol" pkg="gazebo_ros" type="spawn_model" output="screen"
         args="-urdf -model vtol -param robot_description
-              -x 0 -y 0 -z $(arg altitude)"/>
+              -x $(arg start_east) -y $(arg start_north) -z $(arg start_altitude)"/>
 
   <node name="robot_state_publisher" pkg="robot_state_publisher"
         type="robot_state_publisher">
@@ -39,7 +49,9 @@
   <node name="vtol_state_publisher" pkg="vtol_sim"
         type="vtol_state_publisher.py" output="screen">
     <param name="dt" value="$(arg dt)"/>
-    <param name="start_altitude" value="$(arg altitude)"/>
+    <param name="start_altitude" value="$(arg start_altitude)"/>
+    <param name="start_north" value="$(arg start_north)"/>
+    <param name="start_east" value="$(arg start_east)"/>
   </node>
 
   <node name="reference_publisher" pkg="vtol_sim"

@@ -37,9 +37,17 @@ def repo_src_path():
 
     Resolved relative to this file so the package works from any checkout
     location: <repo>/ros/scripts/ -> <repo>/src
+
+    Uses realpath, not abspath, on purpose. The package is exposed to catkin
+    as a SYMLINK (`~/ros_ws/src/vtol_sim -> <repo>/ros`), and catkin's
+    generated launcher execs the script with `__file__` set to that symlinked
+    path. abspath() does not resolve symlinks, so it would walk up into
+    `~/ros_ws/src/src` (nonexistent) and every node would die at import with
+    `ModuleNotFoundError: No module named 'vtol_model'`. realpath() resolves
+    the link back to the real repo first.
     """
-    here = os.path.dirname(os.path.abspath(__file__))
-    return os.path.abspath(os.path.join(here, '..', '..', 'src'))
+    here = os.path.dirname(os.path.realpath(__file__))
+    return os.path.realpath(os.path.join(here, '..', '..', 'src'))
 
 
 def ned_pos_to_enu(pos_ned):

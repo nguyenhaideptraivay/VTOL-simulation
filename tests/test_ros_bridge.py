@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import sys
 
@@ -77,3 +78,25 @@ def test_repo_src_path_points_at_the_simulation_core():
     p = bridge.repo_src_path()
     assert os.path.isdir(p)
     assert os.path.isfile(os.path.join(p, 'vtol_model.py'))
+
+
+def test_repo_src_path_resolves_through_a_symlinked_package(tmp_path):
+    """catkin exposes this package as a symlink and execs the script with
+    __file__ pointing at the symlinked path. If repo_src_path() used abspath
+    instead of realpath it would walk up the symlink's parent tree instead of
+    the real repo, and every ROS node would die at import with
+    'ModuleNotFoundError: No module named vtol_model'. Reproduce that layout.
+    """
+    real_pkg = os.path.dirname(os.path.abspath(bridge.__file__))   # <repo>/ros/scripts
+    link_pkg = tmp_path / 'vtol_sim'
+    os.symlink(os.path.dirname(real_pkg), str(link_pkg))           # -> <repo>/ros
+
+    src = importlib.util.spec_from_file_location(
+        'bridge_via_symlink', str(link_pkg / 'scripts' / 'vtol_ros_bridge.py'))
+    mod = importlib.util.module_from_spec(src)
+    src.loader.exec_module(mod)
+
+    resolved = mod.repo_src_path()
+    assert os.path.isfile(os.path.join(resolved, 'vtol_model.py')), (
+        f"repo_src_path() must resolve through the symlink to the real repo, "
+        f"got {resolved}")

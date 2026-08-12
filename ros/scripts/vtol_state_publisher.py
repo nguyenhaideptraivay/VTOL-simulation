@@ -37,11 +37,19 @@ class VTOLStatePublisher(object):
         self.frame = rospy.get_param('~frame_id', 'world')
         start_alt = float(rospy.get_param('~start_altitude', 5.0))
         start_yaw = float(rospy.get_param('~start_yaw', 0.0))
+        # Starting offset from the hover setpoint. Non-zero values make the
+        # vehicle visibly fly to the setpoint instead of sitting on it, which
+        # is what makes the recorded video actually show the controller
+        # working. This is the offset-recovery regime the controllers were
+        # validated against.
+        start_north = float(rospy.get_param('~start_north', 0.0))
+        start_east = float(rospy.get_param('~start_east', 0.0))
 
         self.model = VTOLModel()
         # NED: altitude above ground is -z
         self.state = self.model.hover_state(
-            position=np.array([0.0, 0.0, -start_alt]), yaw=start_yaw)
+            position=np.array([start_north, start_east, -start_alt]),
+            yaw=start_yaw)
         self.u = self.model.hover_control()
         self.t = 0.0
         self._lock = threading.Lock()
