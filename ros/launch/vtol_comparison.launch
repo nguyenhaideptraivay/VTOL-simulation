@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<!-- RViz-only 4-controller comparison (no Gazebo). -->
+<launch>
+  <arg name="skip_mpc"  default="false"/>
+  <arg name="duration"  default="20.0"/>
+  <arg name="altitude"  default="5.0"/>
+  <arg name="rviz"      default="true"/>
+  <arg name="results_dir" default="$(env HOME)/Desktop/VTOL-onboard/results/ros"/>
+
+  <node name="comparison_publisher" pkg="vtol_sim"
+        type="comparison_publisher.py" output="screen">
+    <param name="skip_mpc" value="$(arg skip_mpc)"/>
+    <param name="duration" value="$(arg duration)"/>
+    <param name="altitude" value="$(arg altitude)"/>
+    <param name="results_dir" value="$(arg results_dir)"/>
+  </node>
+
+  <node name="rviz" pkg="rviz" type="rviz" output="screen"
+        args="-d $(find vtol_sim)/rviz/comparison_display.rviz"
+        if="$(arg rviz)"/>
+</launch>

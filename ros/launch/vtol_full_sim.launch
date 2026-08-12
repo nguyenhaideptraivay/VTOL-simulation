@@ -1,0 +1,73 @@
+<?xml version="1.0"?>
+<!--
+  Full VTOL simulation: Gazebo + physics + controller + reference + RViz,
+  optionally recording an mp4.
+
+  roslaunch vtol_sim vtol_full_sim.launch algorithm:=mppi
+  roslaunch vtol_sim vtol_full_sim.launch algorithm:=pid record:=true
+-->
+<launch>
+  <arg name="algorithm" default="mppi" doc="pid|lqr|mpc|mppi"/>
+  <arg name="dt"        default="0.02"/>
+  <arg name="altitude"  default="5.0"/>
+  <arg name="duration"  default="30.0"/>
+  <arg name="gui"       default="true"/>
+  <arg name="rviz"      default="true"/>
+  <arg name="record"    default="false"/>
+  <arg name="video_path" default="/tmp/vtol_gazebo.mp4"/>
+
+  <param name="robot_description"
+         command="$(find xacro)/xacro $(find vtol_sim)/urdf/vtol_tailsitter.xacro"/>
+
+  <include file="$(find gazebo_ros)/launch/empty_world.launch">
+    <arg name="world_name" value="$(find vtol_sim)/worlds/sky.world"/>
+    <arg name="gui" value="$(arg gui)"/>
+    <arg name="paused" value="false"/>
+    <arg name="use_sim_time" value="true"/>
+    <arg name="verbose" value="true"/>
+  </include>
+
+  <node name="spawn_vtol" pkg="gazebo_ros" type="spawn_model" output="screen"
+        args="-urdf -model vtol -param robot_description
+              -x 0 -y 0 -z $(arg altitude)"/>
+
+  <node name="robot_state_publisher" pkg="robot_state_publisher"
+        type="robot_state_publisher">
+    <param name="publish_frequency" value="30.0"/>
+  </node>
+
+  <node name="vtol_state_publisher" pkg="vtol_sim"
+        type="vtol_state_publisher.py" output="screen">
+    <param name="dt" value="$(arg dt)"/>
+    <param name="start_altitude" value="$(arg altitude)"/>
+  </node>
+
+  <node name="reference_publisher" pkg="vtol_sim"
+        type="reference_publisher.py" output="screen">
+    <param name="dt" value="$(arg dt)"/>
+    <param name="altitude" value="$(arg altitude)"/>
+    <param name="duration" value="$(arg duration)"/>
+  </node>
+
+  <node name="vtol_controller_node" pkg="vtol_sim"
+        type="vtol_controller_node.py" output="screen">
+    <param name="algorithm" value="$(arg algorithm)"/>
+    <param name="dt" value="$(arg dt)"/>
+    <param name="altitude" value="$(arg altitude)"/>
+    <param name="duration" value="$(arg duration)"/>
+  </node>
+
+  <node name="gazebo_vtol_updater" pkg="vtol_sim"
+        type="gazebo_vtol_updater.py" output="screen"/>
+
+  <node name="video_recorder" pkg="vtol_sim" type="video_recorder.py"
+        output="screen" if="$(arg record)">
+    <param name="output" value="$(arg video_path)"/>
+    <param name="duration" value="$(arg duration)"/>
+    <param name="fps" value="30.0"/>
+  </node>
+
+  <node name="rviz" pkg="rviz" type="rviz" output="screen"
+        args="-d $(find vtol_sim)/rviz/vtol_display.rviz"
+        if="$(eval arg('gui') and arg('rviz'))"/>
+</launch>

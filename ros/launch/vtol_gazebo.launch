@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<!-- Gazebo + spawned VTOL only (no control stack). URDF sanity check. -->
+<launch>
+  <arg name="gui" default="true"/>
+  <arg name="paused" default="false"/>
+
+  <param name="robot_description"
+         command="$(find xacro)/xacro $(find vtol_sim)/urdf/vtol_tailsitter.xacro"/>
+
+  <include file="$(find gazebo_ros)/launch/empty_world.launch">
+    <arg name="world_name" value="$(find vtol_sim)/worlds/sky.world"/>
+    <arg name="gui" value="$(arg gui)"/>
+    <arg name="paused" value="$(arg paused)"/>
+    <arg name="use_sim_time" value="true"/>
+    <arg name="verbose" value="true"/>
+  </include>
+
+  <node name="spawn_vtol" pkg="gazebo_ros" type="spawn_model" output="screen"
+        args="-urdf -model vtol -param robot_description -x 0 -y 0 -z 5.0"/>
+</launch>
