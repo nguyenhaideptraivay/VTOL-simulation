@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<sdf version="1.6">
+  <world name="sky_world">
+
+    <physics name="default_physics" default="0" type="ode">
+      <max_step_size>0.002</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>500</real_time_update_rate>
+      <gravity>0 0 -9.81</gravity>
+    </physics>
+
+    <scene>
+      <sky>
+        <time>10</time><sunrise>6</sunrise><sunset>20</sunset>
+        <clouds><speed>6</speed><direction>1.0</direction><mean_size>0.6</mean_size></clouds>
+      </sky>
+      <ambient>0.6 0.63 0.70 1.0</ambient>
+      <background>0.55 0.72 0.92 1.0</background>
+      <shadows>true</shadows>
+      <grid>false</grid>
+      <origin_visual>false</origin_visual>
+    </scene>
+
+    <light name="sun" type="directional">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 100 0 0 0</pose>
+      <diffuse>1.0 0.97 0.88 1</diffuse>
+      <specular>0.3 0.3 0.3 1</specular>
+      <direction>-0.4 0.25 -0.85</direction>
+    </light>
+
+    <include><uri>model://ground_plane</uri></include>
+
+    <!-- Static chase camera framing the hover volume -->
+    <model name="chase_cam">
+      <static>true</static>
+      <pose>-9 -6 6.0 0 0.32 0.6</pose>
+      <link name="cam_link">
+        <sensor name="chase_sensor" type="camera">
+          <always_on>1</always_on>
+          <update_rate>30</update_rate>
+          <visualize>false</visualize>
+          <camera>
+            <horizontal_fov>1.15</horizontal_fov>
+            <image><width>960</width><height>540</height><format>R8G8B8</format></image>
+            <clip><near>0.1</near><far>300</far></clip>
+          </camera>
+          <plugin name="chase_cam_controller" filename="libgazebo_ros_camera.so">
+            <cameraName>chase</cameraName>
+            <imageTopicName>image_raw</imageTopicName>
+            <cameraInfoTopicName>camera_info</cameraInfoTopicName>
+            <frameName>chase_cam_link</frameName>
+          </plugin>
+        </sensor>
+      </link>
+    </model>
+
+  </world>
+</sdf>

@@ -1,0 +1,122 @@
+<?xml version="1.0"?>
+<!--
+  VTOL tailsitter (flying wing, two motors, two elevons).
+  Built from primitives - no external meshes.
+  Body frame is ROS FLU: +x = thrust axis (nose), +y = left, +z = up.
+  Dimensions follow the simulation model: span b=1.2, chord c=0.438.
+-->
+<robot name="vtol" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:property name="span"        value="1.2"/>
+  <xacro:property name="chord"       value="0.438"/>
+  <xacro:property name="thickness"   value="0.05"/>
+  <xacro:property name="mass"        value="2.23"/>
+  <xacro:property name="motor_y"     value="0.2"/>
+  <xacro:property name="nacelle_r"   value="0.045"/>
+  <xacro:property name="nacelle_l"   value="0.18"/>
+  <xacro:property name="prop_r"      value="0.2"/>
+  <xacro:property name="elevon_c"    value="0.11"/>
+  <xacro:property name="elevon_span" value="0.42"/>
+
+  <material name="wing_white"><color rgba="0.93 0.93 0.95 1.0"/></material>
+  <material name="dark"><color rgba="0.15 0.15 0.17 1.0"/></material>
+  <material name="accent"><color rgba="0.90 0.30 0.20 1.0"/></material>
+  <material name="prop_grey"><color rgba="0.35 0.35 0.38 0.6"/></material>
+
+  <!-- Root: wing body. +x is the thrust axis (nose). -->
+  <link name="base_link">
+    <inertial>
+      <mass value="${mass}"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <inertia ixx="0.16017" iyy="0.04085" izz="0.19866"
+               ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual name="wing">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="${chord} ${span} ${thickness}"/></geometry>
+      <material name="wing_white"/>
+    </visual>
+    <!-- Nose marker so orientation is readable in video -->
+    <visual name="nose">
+      <origin xyz="${chord/2 + 0.05} 0 0" rpy="0 ${pi/2} 0"/>
+      <geometry><cylinder radius="0.035" length="0.12"/></geometry>
+      <material name="accent"/>
+    </visual>
+    <!-- Center fuselage bulge -->
+    <visual name="fuselage">
+      <origin xyz="0 0 ${thickness/2}" rpy="0 0 0"/>
+      <geometry><box size="${chord*0.8} 0.12 0.06"/></geometry>
+      <material name="dark"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="${chord} ${span} ${thickness}"/></geometry>
+    </collision>
+  </link>
+
+  <!-- Motor nacelle + disc, mirrored left/right -->
+  <xacro:macro name="motor" params="prefix y">
+    <link name="${prefix}_motor">
+      <inertial>
+        <mass value="0.15"/>
+        <inertia ixx="0.0005" iyy="0.0005" izz="0.0005"
+                 ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+      <visual name="nacelle">
+        <origin xyz="0 0 0" rpy="0 ${pi/2} 0"/>
+        <geometry><cylinder radius="${nacelle_r}" length="${nacelle_l}"/></geometry>
+        <material name="dark"/>
+      </visual>
+      <visual name="disc">
+        <origin xyz="${nacelle_l/2 + 0.01} 0 0" rpy="0 ${pi/2} 0"/>
+        <geometry><cylinder radius="${prop_r}" length="0.006"/></geometry>
+        <material name="prop_grey"/>
+      </visual>
+    </link>
+    <joint name="${prefix}_motor_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${prefix}_motor"/>
+      <origin xyz="${chord/2 - 0.06} ${y} 0" rpy="0 0 0"/>
+    </joint>
+    <gazebo reference="${prefix}_motor"><material>Gazebo/DarkGrey</material></gazebo>
+  </xacro:macro>
+
+  <xacro:motor prefix="left"  y="${motor_y}"/>
+  <xacro:motor prefix="right" y="${-motor_y}"/>
+
+  <!-- Elevon control surfaces at the trailing edge -->
+  <xacro:macro name="elevon" params="prefix y">
+    <link name="${prefix}_elevon">
+      <inertial>
+        <mass value="0.03"/>
+        <inertia ixx="0.0001" iyy="0.0001" izz="0.0001"
+                 ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><box size="${elevon_c} ${elevon_span} 0.02"/></geometry>
+        <material name="accent"/>
+      </visual>
+    </link>
+    <joint name="${prefix}_elevon_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${prefix}_elevon"/>
+      <origin xyz="${-chord/2 - elevon_c/2 + 0.01} ${y} 0" rpy="0 0 0"/>
+    </joint>
+    <gazebo reference="${prefix}_elevon"><material>Gazebo/Red</material></gazebo>
+  </xacro:macro>
+
+  <xacro:elevon prefix="left"  y="${elevon_span/2 + 0.04}"/>
+  <xacro:elevon prefix="right" y="${-elevon_span/2 - 0.04}"/>
+
+  <gazebo reference="base_link">
+    <material>Gazebo/White</material>
+    <gravity>false</gravity>
+  </gazebo>
+
+  <!-- Gravity off everywhere: pose is driven by set_model_state, not physics -->
+  <gazebo>
+    <static>false</static>
+  </gazebo>
+
+</robot>
