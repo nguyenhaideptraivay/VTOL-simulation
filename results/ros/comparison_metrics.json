@@ -1,0 +1,34 @@
+{
+  "LQR": {
+    "att_max_deg": 0.022122319153866678,
+    "att_rmse_deg": 0.004502269314107144,
+    "compute_ms_per_step": 0.08470773696899414,
+    "effort_combined_rms": 16.73440531442425,
+    "pos_max_error_m": 0.16728664434715165,
+    "pos_rmse_m": 0.15973055978635575
+  },
+  "MPC": {
+    "att_max_deg": 0.04264116382490296,
+    "att_rmse_deg": 0.021948228648059554,
+    "compute_ms_per_step": 24.030538082122803,
+    "effort_combined_rms": 16.735805011408267,
+    "pos_max_error_m": 0.052048483400393905,
+    "pos_rmse_m": 0.05098093597490666
+  },
+  "MPPI": {
+    "att_max_deg": 0.6345246893256736,
+    "att_rmse_deg": 0.3251348136801352,
+    "compute_ms_per_step": 361.82633543014526,
+    "effort_combined_rms": 16.73547863028195,
+    "pos_max_error_m": 0.08265292394383811,
+    "pos_rmse_m": 0.04437197570435919
+  },
+  "PID": {
+    "att_max_deg": 0.0,
+    "att_rmse_deg": 0.0,
+    "compute_ms_per_step": 0.15316104888916016,
+    "effort_combined_rms": 16.735600385145595,
+    "pos_max_error_m": 0.1821205117591651,
+    "pos_rmse_m": 0.11410757748123841
+  }
+}
