@@ -529,3 +529,222 @@ class MPCController:
             return w_opt[0]
         except Exception:
             return self._prev_W[0]
+
+
+# =====================================================================
+# MPPI Controller
+# =====================================================================
+
+def _batched_allocate(model, wrench, v_body):
+    """Vectorized control_allocation.allocate() over K samples.
+    wrench: (K,4), v_body: (K,3). Returns u: (K,4)."""
+    Fx, Mx, My, Mz = wrench[:, 0], wrench[:, 1], wrench[:, 2], wrench[:, 3]
+    T_r = np.clip(0.5*Fx + Mz/(2.0*model.lx), model.thrust_min, model.thrust_max)
+    T_l = np.clip(0.5*Fx - Mz/(2.0*model.lx), model.thrust_min, model.thrust_max)
+    thrust_total = T_r + T_l
+
+    vi = np.sqrt(np.maximum(2.0*np.maximum(thrust_total, 0.0)/(model.rho*model.prop_area), 0.0)) \
+         * model.slipstream_factor
+    v_air = v_body.copy()
+    v_air[:, 0] += vi
+    V = np.linalg.norm(v_air, axis=1)
+    alpha = np.arctan2(v_air[:, 2], v_air[:, 0])
+    qS = 0.5*model.rho*V*V*model.S
+
+    safe = qS > 1e-9
+    qS_safe = np.where(safe, qS, 1.0)
+    delta_sum = np.where(safe, (My/(qS_safe*model.c) - model.Cm0 - model.Cm_alpha*alpha)/model.Cm_delta, 0.0)
+    delta_diff = np.where(safe, Mx/(qS_safe*model.b*model.Cl_delta), 0.0)
+    d_r = np.clip(0.5*(delta_sum+delta_diff), model.elevon_min, model.elevon_max)
+    d_l = np.clip(0.5*(delta_sum-delta_diff), model.elevon_min, model.elevon_max)
+
+    return np.stack([T_r, T_l, d_r, d_l], axis=1)
+
+
+def _batched_dynamics(model, states, u):
+    """Vectorized VTOLModel.dynamics() over K samples.
+    states: (K,13), u: (K,4). Returns sdot: (K,13)."""
+    K = states.shape[0]
+    q = states[:, 3:7]
+    q = q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-12)
+    v_body = states[:, 7:10]
+    omega = states[:, 10:13]
+
+    T_r, T_l, d_r, d_l = u[:, 0], u[:, 1], u[:, 2], u[:, 3]
+    thrust_total = T_r + T_l
+
+    w_, x_, y_, z_ = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
+    R = np.zeros((K, 3, 3))
+    R[:, 0, 0] = 1-2*(y_*y_+z_*z_); R[:, 0, 1] = 2*(x_*y_-w_*z_); R[:, 0, 2] = 2*(x_*z_+w_*y_)
+    R[:, 1, 0] = 2*(x_*y_+w_*z_);   R[:, 1, 1] = 1-2*(x_*x_+z_*z_); R[:, 1, 2] = 2*(y_*z_-w_*x_)
+    R[:, 2, 0] = 2*(x_*z_-w_*y_);   R[:, 2, 1] = 2*(y_*z_+w_*x_);   R[:, 2, 2] = 1-2*(x_*x_+y_*y_)
+
+    F_gravity = np.einsum('kji,j->ki', R, np.array([0., 0., model.m*model.g]))
+    F_thrust = np.zeros((K, 3)); F_thrust[:, 0] = thrust_total
+
+    vi = np.sqrt(np.maximum(2.0*np.maximum(thrust_total, 0.0)/(model.rho*model.prop_area), 0.0)) \
+         * model.slipstream_factor
+    v_air = v_body.copy(); v_air[:, 0] += vi
+    V = np.linalg.norm(v_air, axis=1)
+    valid = V > 1e-6
+    V_safe = np.maximum(V, 1e-9)
+    alpha = np.where(valid, np.arctan2(v_air[:, 2], np.where(v_air[:, 0] == 0, 1e-9, v_air[:, 0])), 0.0)
+    beta = np.where(valid, np.arcsin(np.clip(v_air[:, 1]/V_safe, -1., 1.)), 0.0)
+    qS = np.where(valid, 0.5*model.rho*V*V*model.S, 0.0)
+
+    delta_sum = d_l + d_r
+    delta_diff = d_r - d_l
+    stall_w = 1.0/(1.0+np.exp(-model.blend_rate*(np.abs(alpha)-model.alpha_stall)))
+    CL_lin = model.CL0 + model.CL_alpha*alpha + model.CL_delta*delta_sum
+    CL_plate = 2.0*np.sin(alpha)*np.cos(alpha)
+    CL = (1-stall_w)*CL_lin + stall_w*CL_plate
+    CD_lin = model.CD0 + model.CD_k*CL*CL
+    CD_plate = 2.0*np.sin(alpha)**2
+    CD = (1-stall_w)*CD_lin + stall_w*CD_plate
+    CY = model.CY_beta*beta
+    Cm = model.Cm0 + model.Cm_alpha*alpha + model.Cm_delta*delta_sum
+    Cl = model.Cl_delta*delta_diff
+    Cn = model.Cn_beta*beta
+
+    ca_, sa_ = np.cos(alpha), np.sin(alpha)
+    F_aero = np.zeros((K, 3))
+    F_aero[:, 0] = qS*(-CD*ca_ + CL*sa_)
+    F_aero[:, 1] = qS*CY
+    F_aero[:, 2] = qS*(-CD*sa_ - CL*ca_)
+    M_aero = np.zeros((K, 3))
+    M_aero[:, 0] = qS*model.b*Cl
+    M_aero[:, 1] = qS*model.c*Cm
+    M_aero[:, 2] = qS*model.b*Cn
+
+    M_thrust = np.zeros((K, 3)); M_thrust[:, 2] = (T_r - T_l)*model.lx
+
+    F_total = F_aero + F_gravity + F_thrust
+    M_total = M_aero + M_thrust
+
+    pos_dot = np.einsum('kij,kj->ki', R, v_body)
+
+    T_mat = np.zeros((K, 4, 3))
+    T_mat[:, 0, 0] = -x_; T_mat[:, 0, 1] = -y_; T_mat[:, 0, 2] = -z_
+    T_mat[:, 1, 0] = w_;  T_mat[:, 1, 1] = -z_; T_mat[:, 1, 2] = y_
+    T_mat[:, 2, 0] = z_;  T_mat[:, 2, 1] = w_;  T_mat[:, 2, 2] = -x_
+    T_mat[:, 3, 0] = -y_; T_mat[:, 3, 1] = x_;  T_mat[:, 3, 2] = w_
+    q_dot = 0.5 * np.einsum('kij,kj->ki', T_mat, omega)
+
+    cross_ov = np.cross(omega, v_body)
+    v_dot = -cross_ov + F_total/model.m
+
+    Jw = omega @ model.J.T
+    cross_wJw = np.cross(omega, Jw)
+    omega_dot = (M_total - cross_wJw) @ model.J_inv.T
+
+    return np.concatenate([pos_dot, q_dot, v_dot, omega_dot], axis=1)
+
+
+def _batched_step(model, states, wrench, dt):
+    """wrench (K,4) -> allocate -> Euler-integrate -> renormalize quaternions,
+    vectorized over K samples (matches control_allocation.allocate + a
+    single Euler step of model.dynamics; MPPI uses Euler, not RK4, for
+    rollout speed, matching the USV project's MPPI precedent)."""
+    v_body = states[:, 7:10]
+    u = _batched_allocate(model, wrench, v_body)
+    sdot = _batched_dynamics(model, states, u)
+    new_states = states + dt*sdot
+    q = new_states[:, 3:7]
+    norm = np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-12)
+    q = q / norm
+    flip = q[:, 0] < 0.0
+    q[flip] *= -1.0
+    new_states[:, 3:7] = q
+    return new_states
+
+
+class MPPIController:
+    """Model Predictive Path Integral control (Williams et al., 2016),
+    sampling directly in wrench space and rolling out the nonlinear
+    dynamics via _batched_step (no linearization)."""
+
+    def __init__(self, vtol_model, horizon=20, dt=0.05, K=400, lam=1.0, sigma=None):
+        self.model = vtol_model
+        self.N = horizon
+        self.dt = dt
+        self.K = K
+        self.lam = lam
+
+        if sigma is None:
+            sigma = np.array([6.0, 0.15, 0.15, 0.15])
+        self.sigma = sigma
+
+        self.q_pos = 6.0
+        self.q_att = 4.0
+        self.q_rate = 0.5   # body-rate penalty, prevents unchecked spin-up
+        self.r_ctrl = 0.002
+
+        # Fx floor well above zero: unlike a pure force channel, Fx=0 here
+        # removes elevon authority entirely (no propwash), so a sampled or
+        # drifted zero-thrust rollout can tumble with no way back.
+        self.wrench_min = np.array([0.4*vtol_model.m*vtol_model.g, -3.0, -3.0, -3.0])
+        self.wrench_max = np.array([2*vtol_model.thrust_max, 3.0, 3.0, 3.0])
+
+        self.U = np.tile(_hover_wrench_trim(vtol_model), (horizon, 1))
+
+    def reset(self):
+        self.U = np.tile(_hover_wrench_trim(self.model), (self.N, 1))
+
+    def _rollout_cost(self, state0, wrenches, ref_trajectory, t0):
+        model = self.model
+        K, N, dt = self.K, self.N, self.dt
+        states = np.tile(state0, (K, 1))
+        cost = np.zeros(K)
+
+        for n in range(N):
+            t_n = t0 + n*dt
+            pos_ref, yaw_ref, airspeed_ref = ref_trajectory.at(t_n)
+            if airspeed_ref < 1e-3:
+                q_ref = model.hover_state(yaw=yaw_ref)[3:7]
+            else:
+                q_ref = model.level_state(yaw=yaw_ref)[3:7]
+
+            e_pos = states[:, 0:3] - pos_ref
+            cost += self.q_pos * np.sum(e_pos**2, axis=1)
+
+            dot = np.abs(states[:, 3:7] @ q_ref)
+            att_err = 2.0*np.arccos(np.clip(dot, -1.0, 1.0))
+            cost += self.q_att * att_err**2
+            cost += self.q_rate * np.sum(states[:, 10:13]**2, axis=1)
+
+            wn = wrenches[:, n, :]
+            cost += self.r_ctrl * np.sum(wn**2, axis=1)
+
+            states = _batched_step(model, states, wn, dt)
+
+        pos_ref, yaw_ref, airspeed_ref = ref_trajectory.at(t0 + N*dt)
+        if airspeed_ref < 1e-3:
+            q_ref = model.hover_state(yaw=yaw_ref)[3:7]
+        else:
+            q_ref = model.level_state(yaw=yaw_ref)[3:7]
+        e_pos = states[:, 0:3] - pos_ref
+        dot = np.abs(states[:, 3:7] @ q_ref)
+        att_err = 2.0*np.arccos(np.clip(dot, -1.0, 1.0))
+        cost += 10.0*(self.q_pos*np.sum(e_pos**2, axis=1) + self.q_att*att_err**2)
+
+        return cost
+
+    def compute(self, state, ref_trajectory, t_current, dt):
+        K, N = self.K, self.N
+        eps = np.random.randn(K, N, 4) * self.sigma[np.newaxis, np.newaxis, :]
+        wrenches = np.clip(self.U[np.newaxis, :, :] + eps, self.wrench_min, self.wrench_max)
+
+        S = self._rollout_cost(state.copy(), wrenches, ref_trajectory, t_current)
+
+        beta = S.min()
+        w = np.exp(-(S-beta)/self.lam)
+        w /= (w.sum() + 1e-12)
+
+        delta_U = np.einsum('k,knj->nj', w, eps)
+        self.U = np.clip(self.U + delta_U, self.wrench_min, self.wrench_max)
+
+        action = self.U[0].copy()
+        self.U[:-1] = self.U[1:]
+        self.U[-1] = self.U[-2]
+
+        return action
