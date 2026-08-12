@@ -81,6 +81,7 @@ class PIDController:
 
         self.Kp_att = 8.0
         self.max_body_rate = 3.0   # rad/s cap on the commanded rate
+        self.thrust_ceiling = 1.7 * vtol_model.thrust_max   # leaves yaw headroom
 
         self.Kp_rate = np.array([0.25, 0.15, 0.20])
         self.Kd_rate = np.array([0.02, 0.015, 0.02])
@@ -103,7 +104,13 @@ class PIDController:
         vel_world = R @ v_body
 
         e_pos = ref_pos - pos
-        e_vel = -vel_world
+        # Feedforward toward the reference's own velocity (approximated as
+        # airspeed along its heading) rather than pure damping to zero --
+        # without this, a moving/cruising reference is treated as something
+        # to brake against, which can flip the commanded thrust direction
+        # ~180 degrees from the vehicle's actual (already-correct) attitude.
+        vel_ref_world = ref_airspeed * np.array([np.cos(ref_yaw), np.sin(ref_yaw), 0.0])
+        e_vel = vel_ref_world - vel_world
         self._int_pos = np.clip(self._int_pos + e_pos*dt,
                                  -self.int_pos_max, self.int_pos_max)
 
@@ -111,16 +118,35 @@ class PIDController:
 
         g_vec = np.array([0.0, 0.0, model.g])
         F_desired = model.m * (a_cmd - g_vec)
+        F_desired_norm = np.linalg.norm(F_desired)
 
-        thrust_mag = np.linalg.norm(F_desired)
-        if thrust_mag < 1e-6:
+        # Cap commanded thrust to a realistic, achievable ceiling (below
+        # 2*thrust_max so yaw differential still has headroom). Without
+        # this, actuator saturation feeds back into ever-growing position
+        # error with no anti-windup, since the P+D terms have no awareness
+        # that the correction they're demanding is physically unreachable.
+        if F_desired_norm < 1e-6:
             x_b = np.array([0.0, 0.0, -1.0])
+            thrust_mag = 0.0
         else:
-            x_b = F_desired / thrust_mag
+            x_b = F_desired / F_desired_norm
+            thrust_mag = min(F_desired_norm, self.thrust_ceiling)
 
-        y_ref = np.array([-np.sin(ref_yaw), np.cos(ref_yaw), 0.0])
-        z_b = np.cross(x_b, y_ref)
+        # Roll-about-thrust-axis disambiguation: stay close to the
+        # vehicle's CURRENT z-axis (projected orthogonal to the new x_b)
+        # rather than snapping to a fresh target built from ref_yaw each
+        # step. During a fast heading change, ref_yaw itself sweeps
+        # quickly, and rebuilding the disambiguation axis from it every
+        # step injects large, unnecessary roll-about-thrust commands that
+        # don't help translation but do steal rate authority from actually
+        # redirecting thrust.
+        z_b_prev = R[:, 2]
+        z_b = z_b_prev - x_b * np.dot(z_b_prev, x_b)
         n = np.linalg.norm(z_b)
+        if n < 1e-3:
+            y_ref = np.array([-np.sin(ref_yaw), np.cos(ref_yaw), 0.0])
+            z_b = np.cross(x_b, y_ref)
+            n = np.linalg.norm(z_b)
         if n < 1e-6:
             fallback = np.array([0.0, 0.0, 1.0]) if abs(x_b[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
             z_b = fallback - x_b*np.dot(fallback, x_b)
