@@ -94,6 +94,10 @@ else
 fi
 
 # --- 2. Controller comparison (metrics + CSV) ----------------------------
+# Remove stale results first: the wait loop below polls for the metrics file,
+# so leaving a previous run's file in place makes it exit instantly and report
+# the OLD numbers as if they were fresh.
+rm -f "$RESULTS/comparison_metrics.json" "$RESULTS"/trajectory_*.csv
 echo "=== 4-controller comparison ==="
 roslaunch vtol_sim vtol_comparison.launch \
   duration:="$DURATION" rviz:=false results_dir:="$RESULTS" \

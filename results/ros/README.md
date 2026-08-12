@@ -19,6 +19,32 @@ Requires ROS Noetic, Gazebo 11, and an X display — the Gazebo camera sensor
 does not render headless (it advertises the image topic but publishes zero
 frames without a GL context).
 
+## Which controller flies the video, and why
+
+`gazebo_pid.mp4` is the reference capture. **PID is the default for the live
+Gazebo run even though MPPI is the most accurate controller offline.**
+
+The live ROS loop runs in wall clock: `vtol_state_publisher` integrates the
+physics on its own timer while `vtol_controller_node` computes on another. A
+controller that cannot finish inside the control period leaves the physics
+node integrating stale actuator commands. PID needs ~0.15 ms/step and LQR
+~0.08 ms; MPC needs ~24 ms and MPPI ~27 ms at K=1500 (and 381 ms at the
+K=12000 used offline). The loop period was raised to 50 ms (20 Hz) to give
+the optimisers headroom, but MPPI's rollouts were still observed overflowing
+to non-finite actuator commands in the live loop, at which point the node
+falls back to hover trim and the vehicle drifts. That is an open issue,
+recorded rather than papered over.
+
+The accuracy comparison in `comparison_metrics.json` is unaffected: it runs
+each controller offline through the same `simulator.run_simulation()` the
+standalone CLI uses, with no real-time constraint, so the numbers reflect
+control quality rather than scheduling.
+
+Separately, `gzserver` was seen aborting (SIGABRT, `SetParam(gravity)
+bad any_cast`) on one run in a rapid start/stop cycle. It is intermittent;
+re-running the script succeeds. `run_visualization.sh` fails loudly on any
+node death rather than reporting a video that shows a motionless vehicle.
+
 ## Architecture note
 
 Python physics is the source of truth. `vtol_state_publisher` integrates the

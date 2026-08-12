@@ -89,8 +89,12 @@ class VTOLControllerNode(object):
             rospy.loginfo('Building MPC (CasADi, horizon=15) ...')
             return MPCController(self.model, horizon=15, dt=0.05)
         if name == 'mppi':
-            rospy.loginfo('Building MPPI (K=1500, horizon=15) ...')
-            return MPPIController(self.model, horizon=15, dt=0.05, K=1500,
+            # Live loop runs in wall clock, so K trades accuracy for the
+            # ability to hit the control period. Configurable via
+            # ~mppi_samples; the offline comparison uses a far larger K.
+            K = int(rospy.get_param('~mppi_samples', 600))
+            rospy.loginfo('Building MPPI (K=%d, horizon=15) ...', K)
+            return MPPIController(self.model, horizon=15, dt=0.05, K=K,
                                   lam=1.0,
                                   sigma=np.array([2.5, 0.09, 0.09, 0.09]))
         rospy.logwarn("Unknown algorithm '%s' - falling back to PID", name)
