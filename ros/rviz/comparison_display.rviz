@@ -1,0 +1,96 @@
+Panels:
+  - Class: rviz/Displays
+    Name: Displays
+    Property Tree Widget:
+      Expanded: ~
+      Splitter Ratio: 0.5
+    Tree Height: 500
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Alpha: 0.4
+      Cell Size: 1
+      Class: rviz/Grid
+      Color: 120; 130; 140
+      Enabled: true
+      Line Style: {Line Width: 0.03, Value: Lines}
+      Name: Grid
+      Normal Cell Count: 0
+      Offset: {X: 0, Y: 0, Z: 0}
+      Plane: XY
+      Plane Cell Count: 20
+      Reference Frame: <Fixed Frame>
+      Value: true
+    - Alpha: 1
+      Buffer Length: 1
+      Class: rviz/Path
+      Color: 255; 255; 255
+      Enabled: true
+      Line Style: Lines
+      Line Width: 0.05
+      Name: Reference
+      Topic: /compare/reference
+      Value: true
+    - Alpha: 1
+      Buffer Length: 1
+      Class: rviz/Path
+      Color: 230; 57; 70
+      Enabled: true
+      Line Style: Lines
+      Line Width: 0.04
+      Name: PID
+      Topic: /compare/PID/path
+      Value: true
+    - Alpha: 1
+      Buffer Length: 1
+      Class: rviz/Path
+      Color: 69; 123; 157
+      Enabled: true
+      Line Style: Lines
+      Line Width: 0.04
+      Name: LQR
+      Topic: /compare/LQR/path
+      Value: true
+    - Alpha: 1
+      Buffer Length: 1
+      Class: rviz/Path
+      Color: 42; 157; 143
+      Enabled: true
+      Line Style: Lines
+      Line Width: 0.04
+      Name: MPC
+      Topic: /compare/MPC/path
+      Value: true
+    - Alpha: 1
+      Buffer Length: 1
+      Class: rviz/Path
+      Color: 233; 196; 106
+      Enabled: true
+      Line Style: Lines
+      Line Width: 0.04
+      Name: MPPI
+      Topic: /compare/MPPI/path
+      Value: true
+  Enabled: true
+  Global Options:
+    Background Color: 38; 38; 40
+    Fixed Frame: world
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz/MoveCamera
+  Value: true
+  Views:
+    Current:
+      Class: rviz/Orbit
+      Distance: 12
+      Focal Point: {X: 0, Y: 0, Z: 5}
+      Name: Current View
+      Pitch: 0.3
+      Target Frame: <Fixed Frame>
+      Yaw: 2.2
+    Saved: ~
+Window Geometry:
+  Height: 800
+  Width: 1200
+  QMainWindow State: ""
