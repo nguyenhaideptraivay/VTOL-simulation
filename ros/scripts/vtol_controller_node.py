@@ -107,6 +107,8 @@ class VTOLControllerNode(object):
         R_ned = bridge.T_WORLD.T @ R_enu @ bridge.T_BODY
 
         t = msg.twist.twist
+        # ned_vel_body_to_flu and ned_omega_to_flu are self-inverse (negate y,z);
+        # calling them here converts FLU body-frame velocity to FRD body-frame velocity.
         v_body = bridge.ned_vel_body_to_flu(np.array([t.linear.x, t.linear.y,
                                                       t.linear.z]))
         omega = bridge.ned_omega_to_flu(np.array([t.angular.x, t.angular.y,
@@ -132,8 +134,29 @@ class VTOLControllerNode(object):
 
     def _ref_cb(self, msg):
         p = msg.pose.position
+        o = msg.pose.orientation
+        pos_ned = enu_pos_to_ned(np.array([p.x, p.y, p.z]))
+
+        # Extract yaw from reference orientation using the same ENU->NED conversion
+        # as used in _odom_cb.
+        q_wxyz = np.array([o.w, o.x, o.y, o.z])
+        R_enu = self.model.rotation_matrix(q_wxyz)
+        R_ned = bridge.T_WORLD.T @ R_enu @ bridge.T_BODY
+
+        # Robustly extract yaw from NED rotation matrix. For a tailsitter with thrust
+        # along body +x, the horizontal projection of body +x may be degenerate in hover
+        # (when thrust axis is vertical). Fall back to body +z direction instead, which
+        # stays horizontal and well-defined in all flight regimes.
+        hx, hy = R_ned[0, 0], R_ned[1, 0]
+        if np.hypot(hx, hy) > 1e-6:
+            yaw = np.arctan2(hy, hx)
+        else:
+            # Hover: use body +z direction (points horizontally in hover).
+            yaw = np.arctan2(R_ned[1, 2], R_ned[0, 2])
+
         with self._lock:
-            self.ref_pos_ned = enu_pos_to_ned(np.array([p.x, p.y, p.z]))
+            self.ref_pos_ned = pos_ned
+            self.ref_yaw = float(yaw)
 
     def _control_loop(self, _event):
         with self._lock:
