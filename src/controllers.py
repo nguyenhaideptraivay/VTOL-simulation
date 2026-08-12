@@ -321,3 +321,211 @@ class LQRController:
         err = np.concatenate([e_pos, e_att, e_vel, e_rate])
 
         return wrench_trim - K @ err
+
+
+# =====================================================================
+# MPC Controller
+# =====================================================================
+
+def _ca_quat_error_vec(ca, q_ref, q):
+    """2*vector-part of quat_mul(conjugate(q_ref), q) -- small-angle
+    attitude error, CasADi symbols. Mirrors _quat_conj + VTOLModel._quat_mul."""
+    a, b, c, d = q_ref[0], q_ref[1], q_ref[2], q_ref[3]
+    p, r, s, t = q[0], q[1], q[2], q[3]
+    x = a*r - b*p - c*t + d*s
+    y = a*s + b*t - c*p - d*r
+    z = a*t - b*s + c*r - d*p
+    return 2.0 * ca.vertcat(x, y, z)
+
+
+class MPCController:
+    """Nonlinear MPC via CasADi multiple-shooting over the VTOL's quaternion
+    dynamics (Euler-discretized per stage), with a unit-quaternion-norm
+    penalty. The internal predictive model omits time-varying disturbances
+    (wind/gust): it assumes a nominal, disturbance-free plant over the
+    horizon, matching standard MPC practice."""
+
+    def __init__(self, vtol_model, horizon=15, dt=0.05):
+        try:
+            import casadi as ca
+        except ImportError:
+            raise ImportError("CasADi required for MPC: pip install casadi")
+
+        self.ca = ca
+        self.model = vtol_model
+        self.N = horizon
+        self.dt = dt
+
+        self.Q = np.diag([6., 6., 8.,  6., 6., 6.,  1., 1., 1.,  0.3, 0.3, 0.3])
+        self.R = np.diag([0.01, 0.05, 0.05, 0.05])
+        self.q_norm_weight = 50.0
+
+        self.wrench_min = np.array([0.0, -3.0, -3.0, -3.0])
+        self.wrench_max = np.array([2*vtol_model.thrust_max, 3.0, 3.0, 3.0])
+
+        self._build_solver()
+        self._prev_W = np.tile(_hover_wrench_trim(vtol_model), (horizon, 1))
+
+    def _stage_dynamics(self, x, wrench):
+        ca = self.ca
+        model = self.model
+        Fx, Mx, My, Mz = wrench[0], wrench[1], wrench[2], wrench[3]
+
+        T_r = 0.5*Fx + Mz/(2.0*model.lx)
+        T_l = 0.5*Fx - Mz/(2.0*model.lx)
+        thrust_total = T_r + T_l
+
+        pos = x[0:3]; q = x[3:7]; v_body = x[7:10]; omega = x[10:13]
+        w_, xq, yq, zq = q[0], q[1], q[2], q[3]
+
+        R = ca.vertcat(
+            ca.horzcat(1-2*(yq*yq+zq*zq), 2*(xq*yq-w_*zq), 2*(xq*zq+w_*yq)),
+            ca.horzcat(2*(xq*yq+w_*zq), 1-2*(xq*xq+zq*zq), 2*(yq*zq-w_*xq)),
+            ca.horzcat(2*(xq*zq-w_*yq), 2*(yq*zq+w_*xq), 1-2*(xq*xq+yq*yq)))
+
+        vi = ca.sqrt(ca.fmax(2.0*ca.fmax(thrust_total, 0.0)/(model.rho*model.prop_area), 0.0) + 1e-9) \
+             * model.slipstream_factor
+        v_air = ca.vertcat(v_body[0]+vi, v_body[1], v_body[2])
+        V = ca.sqrt(v_air[0]**2 + v_air[1]**2 + v_air[2]**2 + 1e-9)
+        alpha = ca.atan2(v_air[2], v_air[0])
+        beta = ca.asin(ca.fmin(ca.fmax(v_air[1]/V, -1.0), 1.0))
+        qS = 0.5*model.rho*V*V*model.S
+
+        delta_sum = (My/(qS*model.c + 1e-6) - model.Cm0 - model.Cm_alpha*alpha) / model.Cm_delta
+        delta_diff = Mx / (qS*model.b*model.Cl_delta + 1e-6)
+        d_r = 0.5*(delta_sum + delta_diff)
+        d_l = 0.5*(delta_sum - delta_diff)
+
+        stall_w = 1.0/(1.0+ca.exp(-model.blend_rate*(ca.fabs(alpha)-model.alpha_stall)))
+        CL_lin = model.CL0 + model.CL_alpha*alpha + model.CL_delta*delta_sum
+        CL_plate = 2.0*ca.sin(alpha)*ca.cos(alpha)
+        CL = (1-stall_w)*CL_lin + stall_w*CL_plate
+        CD_lin = model.CD0 + model.CD_k*CL*CL
+        CD_plate = 2.0*ca.sin(alpha)**2
+        CD = (1-stall_w)*CD_lin + stall_w*CD_plate
+        CY = model.CY_beta*beta
+        Cm = model.Cm0 + model.Cm_alpha*alpha + model.Cm_delta*delta_sum
+        Cl = model.Cl_delta*delta_diff
+        Cn = model.Cn_beta*beta
+
+        ca_a, sa_a = ca.cos(alpha), ca.sin(alpha)
+        F_aero = ca.vertcat(qS*(-CD*ca_a+CL*sa_a), qS*CY, qS*(-CD*sa_a-CL*ca_a))
+        M_aero = ca.vertcat(qS*model.b*Cl, qS*model.c*Cm, qS*model.b*Cn)
+
+        F_gravity = R.T @ ca.vertcat(0.0, 0.0, model.m*model.g)
+        F_thrust = ca.vertcat(thrust_total, 0.0, 0.0)
+        M_thrust = ca.vertcat(0.0, 0.0, (T_r-T_l)*model.lx)
+
+        F_total = F_aero + F_gravity + F_thrust
+        M_total = M_aero + M_thrust
+
+        pos_dot = R @ v_body
+        T_mat = ca.vertcat(
+            ca.horzcat(-xq, -yq, -zq),
+            ca.horzcat(w_, -zq, yq),
+            ca.horzcat(zq, w_, -xq),
+            ca.horzcat(-yq, xq, w_))
+        q_dot = 0.5 * (T_mat @ omega)
+
+        omega_cross_v = ca.cross(omega, v_body)
+        v_dot = -omega_cross_v + F_total/model.m
+        Jomega = ca.DM(model.J) @ omega
+        omega_cross_J = ca.cross(omega, Jomega)
+        omega_dot = ca.DM(model.J_inv) @ (M_total - omega_cross_J)
+
+        xdot = ca.vertcat(pos_dot, q_dot, v_dot, omega_dot)
+        return x + self.dt * xdot
+
+    def _build_solver(self):
+        ca = self.ca
+        N = self.N
+        nx, nu = 13, 4
+
+        X = ca.SX.sym('X', nx, N+1)
+        W = ca.SX.sym('W', nu, N)
+        P = ca.SX.sym('P', nx + nx*(N+1))
+
+        Qd = ca.diag(ca.DM(np.diag(self.Q)))
+        Rd = ca.diag(ca.DM(np.diag(self.R)))
+
+        obj = ca.SX(0)
+        g = [X[:, 0] - P[:nx]]
+
+        for k in range(N):
+            xk, wk = X[:, k], W[:, k]
+            xk_ref = P[nx+k*nx: nx+(k+1)*nx]
+
+            e_pos = xk[0:3] - xk_ref[0:3]
+            att_err = _ca_quat_error_vec(ca, xk_ref[3:7], xk[3:7])
+            e_v = xk[7:10] - xk_ref[7:10]
+            e_w = xk[10:13] - xk_ref[10:13]
+            e = ca.vertcat(e_pos, att_err, e_v, e_w)
+
+            obj += ca.mtimes([e.T, Qd, e]) + ca.mtimes([wk.T, Rd, wk])
+            obj += self.q_norm_weight * (xk[3]**2+xk[4]**2+xk[5]**2+xk[6]**2 - 1.0)**2
+
+            x_next = self._stage_dynamics(xk, wk)
+            g.append(X[:, k+1] - x_next)
+
+        xN_ref = P[nx+N*nx: nx+(N+1)*nx]
+        e_pos_T = X[0:3, N] - xN_ref[0:3]
+        att_err_T = _ca_quat_error_vec(ca, xN_ref[3:7], X[3:7, N])
+        e_v_T = X[7:10, N] - xN_ref[7:10]
+        e_w_T = X[10:13, N] - xN_ref[10:13]
+        e_T = ca.vertcat(e_pos_T, att_err_T, e_v_T, e_w_T)
+        obj += 5.0 * ca.mtimes([e_T.T, Qd, e_T])
+
+        opt_vars = ca.vertcat(ca.reshape(X, -1, 1), ca.reshape(W, -1, 1))
+        g_all = ca.vertcat(*g)
+
+        nlp = {'x': opt_vars, 'f': obj, 'g': g_all, 'p': P}
+        opts = {'ipopt.print_level': 0, 'ipopt.max_iter': 150,
+                'ipopt.tol': 1e-4, 'print_time': 0}
+        self.solver = ca.nlpsol('solver', 'ipopt', nlp, opts)
+        self.nx, self.nu = nx, nu
+
+    def reset(self):
+        self._prev_W = np.tile(_hover_wrench_trim(self.model), (self.N, 1))
+
+    def compute(self, state, ref_trajectory, t_current, dt):
+        N, nx, nu = self.N, self.nx, self.nu
+        model = self.model
+
+        ref_seq = np.zeros(nx + nx*(N+1))
+        ref_seq[:nx] = state
+        for k in range(N+1):
+            t_k = t_current + k*self.dt
+            pos_ref, yaw_ref, airspeed_ref = ref_trajectory.at(t_k)
+            if airspeed_ref < 1e-3:
+                ref_state = model.hover_state(position=pos_ref, yaw=yaw_ref)
+            else:
+                ref_state = model.level_state(position=pos_ref, airspeed=airspeed_ref, yaw=yaw_ref)
+            ref_seq[nx+k*nx: nx+(k+1)*nx] = ref_state
+
+        x_init = np.zeros((nx, N+1))
+        x_init[:, 0] = state
+        w_init = np.vstack([self._prev_W[1:], self._prev_W[-1:]])
+        s = state.copy()
+        for k in range(N):
+            u_k = allocate(model, w_init[k], s[7:10])
+            s = model.step(s, u_k, t_current + k*self.dt, self.dt)
+            x_init[:, k+1] = s
+
+        opt_init = np.concatenate([x_init.flatten('F'), w_init.flatten()])
+
+        lbg = np.zeros(nx*(N+1)); ubg = np.zeros(nx*(N+1))
+        lbx = np.full(nx*(N+1) + nu*N, -1e9)
+        ubx = np.full(nx*(N+1) + nu*N, 1e9)
+        for k in range(N):
+            off = nx*(N+1) + k*nu
+            lbx[off:off+nu] = self.wrench_min
+            ubx[off:off+nu] = self.wrench_max
+
+        try:
+            sol = self.solver(x0=opt_init, lbx=lbx, ubx=ubx, lbg=lbg, ubg=ubg, p=ref_seq)
+            opt_val = np.array(sol['x']).flatten()
+            w_opt = opt_val[nx*(N+1):].reshape(N, nu)
+            self._prev_W = w_opt
+            return w_opt[0]
+        except Exception:
+            return self._prev_W[0]
