@@ -121,17 +121,23 @@ def _dynamics(cn, states, u, xp):
     T_r, T_l, d_r, d_l = u[:, 0], u[:, 1], u[:, 2], u[:, 3]
     thrust_total = T_r + T_l
 
+    # Build the rotation matrix with a single stack rather than nine strided
+    # assignments. Each `R[:, i, j] = ...` is its own CUDA kernel launch, and
+    # at these array sizes launch overhead - not arithmetic - dominates.
     w_, x_, y_, z_ = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
-    R = xp.empty((K, 3, 3), dtype=states.dtype)
-    R[:, 0, 0] = 1-2*(y_*y_+z_*z_); R[:, 0, 1] = 2*(x_*y_-w_*z_); R[:, 0, 2] = 2*(x_*z_+w_*y_)
-    R[:, 1, 0] = 2*(x_*y_+w_*z_);   R[:, 1, 1] = 1-2*(x_*x_+z_*z_); R[:, 1, 2] = 2*(y_*z_-w_*x_)
-    R[:, 2, 0] = 2*(x_*z_-w_*y_);   R[:, 2, 1] = 2*(y_*z_+w_*x_);   R[:, 2, 2] = 1-2*(x_*x_+y_*y_)
+    r00 = 1-2*(y_*y_+z_*z_); r01 = 2*(x_*y_-w_*z_); r02 = 2*(x_*z_+w_*y_)
+    r10 = 2*(x_*y_+w_*z_);   r11 = 1-2*(x_*x_+z_*z_); r12 = 2*(y_*z_-w_*x_)
+    r20 = 2*(x_*z_-w_*y_);   r21 = 2*(y_*z_+w_*x_);   r22 = 1-2*(x_*x_+y_*y_)
+    R = xp.stack([r00, r01, r02, r10, r11, r12, r20, r21, r22],
+                 axis=1).reshape(K, 3, 3)
 
-    grav = xp.asarray([0.0, 0.0, cn.m*cn.g], dtype=states.dtype)
-    F_gravity = xp.einsum('kji,j->ki', R, grav)
+    # gravity is [0, 0, m*g] in world, so R.T @ gravity is just m*g times the
+    # third ROW of R - no matmul or einsum needed.
+    mg = cn.m*cn.g
+    F_gravity = xp.stack([mg*r20, mg*r21, mg*r22], axis=1)
 
-    F_thrust = xp.zeros((K, 3), dtype=states.dtype)
-    F_thrust[:, 0] = thrust_total
+    zero = xp.zeros_like(thrust_total)
+    F_thrust = xp.stack([thrust_total, zero, zero], axis=1)
 
     vi = xp.sqrt(xp.maximum(2.0*xp.maximum(thrust_total, 0.0)
                             / (cn.rho*cn.prop_area), 0.0)) * cn.slipstream
@@ -160,30 +166,26 @@ def _dynamics(cn, states, u, xp):
     Cn = cn.Cn_beta*beta
 
     ca_, sa_ = xp.cos(alpha), xp.sin(alpha)
-    F_aero = xp.empty((K, 3), dtype=states.dtype)
-    F_aero[:, 0] = qS*(-CD*ca_ + CL*sa_)
-    F_aero[:, 1] = qS*CY
-    F_aero[:, 2] = qS*(-CD*sa_ - CL*ca_)
-
-    M_aero = xp.empty((K, 3), dtype=states.dtype)
-    M_aero[:, 0] = qS*cn.b*Cl
-    M_aero[:, 1] = qS*cn.c*Cm
-    M_aero[:, 2] = qS*cn.b*Cn
-
-    M_thrust = xp.zeros((K, 3), dtype=states.dtype)
-    M_thrust[:, 2] = (T_r - T_l)*cn.lx
+    F_aero = xp.stack([qS*(-CD*ca_ + CL*sa_), qS*CY, qS*(-CD*sa_ - CL*ca_)],
+                      axis=1)
+    M_aero = xp.stack([qS*cn.b*Cl, qS*cn.c*Cm, qS*cn.b*Cn], axis=1)
+    M_thrust = xp.stack([zero, zero, (T_r - T_l)*cn.lx], axis=1)
 
     F_total = F_aero + F_gravity + F_thrust
     M_total = M_aero + M_thrust
 
-    pos_dot = xp.einsum('kij,kj->ki', R, v_body)
+    vx, vy, vz = v_body[:, 0], v_body[:, 1], v_body[:, 2]
+    pos_dot = xp.stack([r00*vx + r01*vy + r02*vz,
+                        r10*vx + r11*vy + r12*vz,
+                        r20*vx + r21*vy + r22*vz], axis=1)
 
-    T_mat = xp.zeros((K, 4, 3), dtype=states.dtype)
-    T_mat[:, 0, 0] = -x_; T_mat[:, 0, 1] = -y_; T_mat[:, 0, 2] = -z_
-    T_mat[:, 1, 0] = w_;  T_mat[:, 1, 1] = -z_; T_mat[:, 1, 2] = y_
-    T_mat[:, 2, 0] = z_;  T_mat[:, 2, 1] = w_;  T_mat[:, 2, 2] = -x_
-    T_mat[:, 3, 0] = -y_; T_mat[:, 3, 1] = x_;  T_mat[:, 3, 2] = w_
-    q_dot = 0.5 * xp.einsum('kij,kj->ki', T_mat, omega)
+    # 0.5 * T(q) @ omega written out, rather than materialising the (K,4,3)
+    # T matrix and contracting it. Same result, far fewer kernel launches.
+    p_, qq_, r_ = omega[:, 0], omega[:, 1], omega[:, 2]
+    q_dot = 0.5 * xp.stack([-x_*p_ - y_*qq_ - z_*r_,
+                            w_*p_ - z_*qq_ + y_*r_,
+                            z_*p_ + w_*qq_ - x_*r_,
+                            -y_*p_ + x_*qq_ + w_*r_], axis=1)
 
     cross_ov = xp.cross(omega, v_body)
     v_dot = -cross_ov + F_total/cn.m
