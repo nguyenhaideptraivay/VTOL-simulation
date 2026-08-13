@@ -33,9 +33,16 @@ export DISPLAY="${DISPLAY:-:0}"
 
 # --- Expose the package to catkin via symlink ----------------------------
 mkdir -p "$WS/src"
-if [ ! -e "$WS/src/vtol_sim" ]; then
-  ln -s "$REPO/ros" "$WS/src/vtol_sim"
-  echo "linked $WS/src/vtol_sim -> $REPO/ros"
+# Always (re)point the link at THIS checkout. Using `[ ! -e ]` alone is a trap:
+# -e follows symlinks, so a link left behind by a deleted checkout looks
+# "missing" yet `ln -s` then fails with "File exists", and every ROS node dies
+# with ModuleNotFoundError. Replace it whenever it is missing, dangling, or
+# aimed somewhere else.
+LINK="$WS/src/vtol_sim"
+if [ ! -L "$LINK" ] || [ "$(readlink -f "$LINK")" != "$(readlink -f "$REPO/ros")" ]; then
+  rm -rf "$LINK"
+  ln -s "$REPO/ros" "$LINK"
+  echo "linked $LINK -> $REPO/ros"
 fi
 
 echo "=== building catkin workspace ==="
