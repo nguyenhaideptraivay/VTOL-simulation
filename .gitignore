@@ -1,10 +1,40 @@
+# --- Python ---------------------------------------------------------------
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
 .pytest_cache/
+.venv/
+venv/
 
-# SDD scratch workspace (ledger, briefs, review packages)
+# --- Editors / OS ---------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# --- Agent / tooling scratch ----------------------------------------------
+# SDD workspace: ledgers, task briefs, review packages. Regenerated per run.
 .superpowers/
+.claude/
 
-# Run logs are regenerated on every run; the artifacts they describe
-# (video, metrics, trajectories) are committed instead.
-results/ros/*.log
+# --- ROS / catkin ---------------------------------------------------------
+# The package is exposed to a catkin workspace via a symlink at
+# ~/ros_ws/src/vtol_sim; nothing is built inside this repo.
+build/
+devel/
+install/
+*.rosinstall
+
+# --- Run artifacts --------------------------------------------------------
+# Logs are regenerated on every run and are only useful for troubleshooting
+# the machine they came from.
+results/**/*.log
+
+# Gazebo recordings are large and rebuildable with:
+#   scripts/run_visualization.sh pid 20
+# Uncomment the next line if you would rather not carry video in git.
+# results/ros/*.mp4
+
+# Generated terrain heightmap is committed on purpose so a clone renders the
+# same scenery without running the generator. Regenerate with:
+#   python3.10 scripts/generate_terrain.py

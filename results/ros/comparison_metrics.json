@@ -1,34 +1,34 @@
 {
   "LQR": {
     "att_max_deg": 0.022122319153866678,
-    "att_rmse_deg": 0.00538008935528384,
-    "compute_ms_per_step": 0.0835915974208287,
-    "effort_combined_rms": 16.734023489570948,
+    "att_rmse_deg": 0.004502269314107144,
+    "compute_ms_per_step": 0.07871294021606445,
+    "effort_combined_rms": 16.73440531442425,
     "pos_max_error_m": 0.16728664434715165,
-    "pos_rmse_m": 0.15809275292604183
+    "pos_rmse_m": 0.15973055978635575
   },
   "MPC": {
-    "att_max_deg": 0.042640768871702074,
-    "att_rmse_deg": 0.02210301910673589,
-    "compute_ms_per_step": 23.571005208151682,
-    "effort_combined_rms": 16.73602481394346,
+    "att_max_deg": 0.04264116382490296,
+    "att_rmse_deg": 0.021948228648059554,
+    "compute_ms_per_step": 23.515871286392212,
+    "effort_combined_rms": 16.735805011408267,
     "pos_max_error_m": 0.052048483400393905,
-    "pos_rmse_m": 0.05051901373720435
+    "pos_rmse_m": 0.05098093597490666
   },
   "MPPI": {
     "att_max_deg": 0.6345246893256736,
-    "att_rmse_deg": 0.3125546271906072,
-    "compute_ms_per_step": 370.7087080819266,
-    "effort_combined_rms": 16.73554926455324,
-    "pos_max_error_m": 0.05122071645585052,
-    "pos_rmse_m": 0.029138084110404885
+    "att_rmse_deg": 0.3251348136801352,
+    "compute_ms_per_step": 371.5304982662201,
+    "effort_combined_rms": 16.73547863028195,
+    "pos_max_error_m": 0.08265292394383811,
+    "pos_rmse_m": 0.04437197570435919
   },
   "PID": {
     "att_max_deg": 0.0,
     "att_rmse_deg": 0.0,
-    "compute_ms_per_step": 0.14603785106113978,
-    "effort_combined_rms": 16.735694757189023,
+    "compute_ms_per_step": 0.1479334831237793,
+    "effort_combined_rms": 16.735600385145595,
     "pos_max_error_m": 0.1821205117591651,
-    "pos_rmse_m": 0.13041321960969837
+    "pos_rmse_m": 0.11410757748123841
   }
 }

@@ -5,7 +5,10 @@
   <arg name="duration"  default="20.0"/>
   <arg name="altitude"  default="5.0"/>
   <arg name="rviz"      default="true"/>
-  <arg name="results_dir" default="$(env HOME)/Desktop/VTOL-onboard/results/ros"/>
+  <!-- Resolved from the package itself so a clone works anywhere. The
+       package lives at <repo>/ros, so ../results/ros is the repo's results
+       directory. run_visualization.sh passes this explicitly anyway. -->
+  <arg name="results_dir" default="$(find vtol_sim)/../results/ros"/>
 
   <node name="comparison_publisher" pkg="vtol_sim"
         type="comparison_publisher.py" output="screen">
