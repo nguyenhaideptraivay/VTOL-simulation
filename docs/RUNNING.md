@@ -210,7 +210,9 @@ has not been visually confirmed on screen.*
    `straight`, and `waypoints` are accepted by the CLI, but PID and MPPI do
    not track them stably. Only the hover reference is validated end to end.
    The cause is partly understood (a thrust-axis precession issue when large
-   attitude changes are commanded) and is documented in the core plan.
+   attitude changes are commanded): a persistent rotation about the thrust
+   axis can precess the thrust direction instead of redirecting it, so the
+   vehicle never converges onto a curved path.
 3. **`gzserver` occasionally aborts** with `SetParam(gravity) bad any_cast`
    during rapid start/stop cycles. Intermittent; re-run and it clears.
 4. **Terrain is scenery only.** Gazebo is visual - the flight physics are the

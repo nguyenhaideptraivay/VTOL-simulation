@@ -37,3 +37,7 @@ results/ros/*.mp4
 # Generated terrain heightmap is committed on purpose so a clone renders the
 # same scenery without running the generator. Regenerate with:
 #   python3.10 scripts/generate_terrain.py
+
+# Internal design/implementation working documents (specs, plans, ledgers).
+# Kept locally; docs/RUNNING.md is the published documentation.
+docs/superpowers/
