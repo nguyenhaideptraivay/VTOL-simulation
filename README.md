@@ -45,10 +45,17 @@ run it.
 
 ### 3D visualization
 
-`results/ros/gazebo_pid.mp4` — the tailsitter climbing from 1.5 m to its 5 m
-hover setpoint over procedurally generated terrain.
+The tailsitter climbing from 1.5 m to its 5 m hover setpoint over
+procedurally generated terrain, recorded from a chase camera in Gazebo:
 
 ![scenery](results/gpu/scenery_frame.png)
+
+The video itself is not committed (it is large and fully reproducible).
+Generate it with:
+
+```bash
+scripts/run_visualization.sh pid 20     # writes results/ros/gazebo_pid.mp4
+```
 
 ---
 

@@ -30,10 +30,9 @@ install/
 # the machine they came from.
 results/**/*.log
 
-# Gazebo recordings are large and rebuildable with:
+# Gazebo recordings are large and fully rebuildable, so they stay out of git:
 #   scripts/run_visualization.sh pid 20
-# Uncomment the next line if you would rather not carry video in git.
-# results/ros/*.mp4
+results/ros/*.mp4
 
 # Generated terrain heightmap is committed on purpose so a clone renders the
 # same scenery without running the generator. Regenerate with:
