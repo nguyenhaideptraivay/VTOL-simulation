@@ -30,6 +30,10 @@ mkdir -p "$RESULTS"
 source /opt/ros/noetic/setup.bash
 source /usr/share/gazebo/setup.sh
 export DISPLAY="${DISPLAY:-:0}"
+# The world's terrain uses file://media/... URIs, which Gazebo resolves
+# against GAZEBO_RESOURCE_PATH. Without the package on that path the
+# heightmap silently fails to load and the scenery is missing.
+export GAZEBO_RESOURCE_PATH="$REPO/ros:${GAZEBO_RESOURCE_PATH:-}"
 
 # --- Expose the package to catkin via symlink ----------------------------
 mkdir -p "$WS/src"
