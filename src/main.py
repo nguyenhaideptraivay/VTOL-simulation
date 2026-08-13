@@ -11,6 +11,8 @@ import sys
 import os
 import argparse
 
+import numpy as np
+
 sys.path.insert(0, os.path.dirname(__file__))
 
 from vtol_model import VTOLModel
@@ -69,7 +71,13 @@ def build_controllers(names, model):
         elif n == 'mpc':
             ctrl_map['MPC'] = MPCController(model, horizon=15, dt=0.05)
         elif n == 'mppi':
-            ctrl_map['MPPI'] = MPPIController(model, horizon=20, dt=0.05, K=400, lam=1.0)
+            # K=400 with the constructor's default sigma (thrust std 6.0 N)
+            # diverges to NaN on a hover hold: the sampling is far too coarse
+            # for station-keeping and too few samples average it out. These
+            # are the values validated in the benchmarks.
+            ctrl_map['MPPI'] = MPPIController(
+                model, horizon=15, dt=0.05, K=3000, lam=1.0,
+                sigma=np.array([2.5, 0.09, 0.09, 0.09]))
         else:
             print(f"  Warning: unknown controller '{n}', skipping.")
     return ctrl_map
